@@ -259,7 +259,8 @@ class ExpenseAgent:
         # The model only told us WHAT to sum; the number itself comes from SQL.
         result = self.repo.summary(d.category, d.date_from, d.date_to)
         scope = _describe_scope(d.category, d.date_from, d.date_to)
-        message = f"You spent {format_pln(result.total)}{scope} ({result.count} expenses)."
+        noun = "expense" if result.count == 1 else "expenses"
+        message = f"You spent {format_pln(result.total)}{scope} ({result.count} {noun})."
         if d.category is None and result.by_category:
             parts = ", ".join(
                 f"{c.category.value}: {format_pln(c.total)}" for c in result.by_category
