@@ -157,9 +157,7 @@ class LLMDecision(BaseModel):
     @model_validator(mode="after")
     def _check_intent_rules(self) -> "LLMDecision":
         if self.date_from and self.date_to and self.date_from > self.date_to:
-            raise ValueError(
-                f"`date_from` ({self.date_from}) is after `date_to` ({self.date_to})"
-            )
+            raise ValueError(f"`date_from` ({self.date_from}) is after `date_to` ({self.date_to})")
         if self.limit is not None and self.limit > MAX_LIST_LIMIT:
             raise ValueError(f"field `limit` is {self.limit}, maximum is {MAX_LIST_LIMIT}")
         return self

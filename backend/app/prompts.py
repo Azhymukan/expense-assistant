@@ -125,15 +125,15 @@ JSON_SCHEMA_EXAMPLE = {
     "id": None,
 }
 
-JSON_PROMPT = """OUTPUT FORMAT — STRICT
+JSON_PROMPT = f"""OUTPUT FORMAT — STRICT
 Respond with ONE JSON object and NOTHING else: no markdown, no ``` fences, no comments,
 no explanations, no text before or after.
 The object must contain exactly these keys (use null for anything that does not apply):
-{schema}
+{json.dumps(JSON_SCHEMA_EXAMPLE, indent=2)}
 - "intent" must be one of: add_expense, list_expenses, summary, delete_expense, unknown.
 - "amount" is a JSON number (not a string), "limit" and "id" are integers.
 - dates are strings in YYYY-MM-DD format.
-""".format(schema=json.dumps(JSON_SCHEMA_EXAMPLE, indent=2))
+"""
 
 
 REPAIR_PROMPT = """Your previous answer was rejected by the validator.
