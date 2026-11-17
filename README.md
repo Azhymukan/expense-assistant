@@ -248,25 +248,25 @@ The model returns only **what** to compute (category and date range). The total 
 
 ## 9. Sample sentences
 
-Run `python eval_sentences.py` to fill the **Model answer / OK?** columns with the real model. The expected values below assume today is **Monday 2026-11-16**.
+Results of `python eval_sentences.py` against the real model (`openai/gpt-oss-20b` on Groq), run on **Monday 2026-11-16** — expected dates below are relative to that day. **Result: 15/15 correct.** Sentence 8 was first answered with output that failed our validation and was fixed by one repair prompt, which shows the repair loop working on the real model.
 
-| # | Sentence | Expected intent | Expected data | Model correct? |
-|---|---|---|---|---|
-| 1 | I spent 42.50 PLN on dinner yesterday | add_expense | 42.50, food, 2026-11-15 | _run script_ |
-| 2 | Add 120 PLN for fuel | add_expense | 120.00, transport, 2026-11-16 | _run script_ |
-| 3 | I spent 30 PLN on the cinema on Saturday | add_expense | 30.00, entertainment, 2026-11-14 | _run script_ |
-| 4 | Paid 89.99 for internet | add_expense | 89.99, bills | _run script_ |
-| 5 | Bought new sneakers for 350 zł | add_expense | 350.00, shopping | _run script_ |
-| 6 | Pharmacy 23,40 | add_expense | 23.40, health | _run script_ |
-| 7 | Add an expense for dinner | add_expense | amount = null → "No amount given…" | _run script_ |
-| 8 | How much did I spend on food this month? | summary | food, 2026-11-01 … 2026-11-16 | _run script_ |
-| 9 | How much did I spend on transport in October? | summary | transport, 2026-10-01 … 2026-10-31 | _run script_ |
-| 10 | Show my last 5 expenses | list_expenses | limit 5 | _run script_ |
-| 11 | Show expenses from this week | list_expenses | 2026-11-16 … 2026-11-16 | _run script_ |
-| 12 | Delete expense number 7 | delete_expense | id 7 | _run script_ |
-| 13 | What's the weather like? | unknown | — (polite refusal) | _run script_ |
-| 14 | Wydałem 15 zł na kawę (Polish) | add_expense | 15.00, food | _run script_ |
-| 15 | Потратил 200 злотых на такси (Russian) | add_expense | 200.00, transport | _run script_ |
+| # | Sentence | Expected intent | Expected data | Repairs | Model correct? |
+|---|---|---|---|---|---|
+| 1 | I spent 42.50 PLN on dinner yesterday | add_expense | 42.50, food, 2026-11-15 | 0 | ✅ |
+| 2 | Add 120 PLN for fuel | add_expense | 120.00, transport, 2026-11-16 | 0 | ✅ |
+| 3 | I spent 30 PLN on the cinema on Saturday | add_expense | 30.00, entertainment, 2026-11-14 | 0 | ✅ |
+| 4 | Paid 89.99 for internet | add_expense | 89.99, bills | 0 | ✅ |
+| 5 | Bought new sneakers for 350 zł | add_expense | 350.00, shopping | 0 | ✅ |
+| 6 | Pharmacy 23,40 | add_expense | 23.40, health | 0 | ✅ |
+| 7 | Add an expense for dinner | add_expense | amount = null → "No amount given…" | 0 | ✅ |
+| 8 | How much did I spend on food this month? | summary | food, 2026-11-01 … 2026-11-16 | 1 | ✅ |
+| 9 | How much did I spend on transport in October? | summary | transport, 2026-10-01 … 2026-10-31 | 0 | ✅ |
+| 10 | Show my last 5 expenses | list_expenses | limit 5 | 0 | ✅ |
+| 11 | Show expenses from this week | list_expenses | 2026-11-16 … 2026-11-16 | 0 | ✅ |
+| 12 | Delete expense number 7 | delete_expense | id 7 | 0 | ✅ |
+| 13 | What's the weather like? | unknown | — (polite refusal) | 0 | ✅ |
+| 14 | Wydałem 15 zł na kawę (Polish) | add_expense | 15.00, food | 0 | ✅ |
+| 15 | Потратил 200 злотых на такси (Russian) | add_expense | 200.00, transport | 0 | ✅ |
 
 ---
 
