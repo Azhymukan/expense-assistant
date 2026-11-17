@@ -1,3 +1,4 @@
 -r requirements.txt
-pytest>=8.0
-ruff>=0.5
+pytest~=9.2.0
+# Pinned so a new ruff release with new lint rules can't suddenly turn CI red.
+ruff~=0.17.5

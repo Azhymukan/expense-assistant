@@ -1,7 +1,10 @@
-fastapi>=0.115,<1.0
-uvicorn[standard]>=0.30
-pydantic>=2.7,<3
-pydantic-settings>=2.3,<3
-httpx>=0.27,<1.0
+# Versions are pinned to the minor release the project was tested with (~= allows only
+# bug-fix updates). A new minor version can change behaviour (e.g. Starlette's TestClient),
+# so it should be upgraded on purpose: bump the version, run pytest, commit.
+fastapi~=0.163.1
+uvicorn[standard]~=0.54.0
+pydantic~=2.14.3
+pydantic-settings~=2.16.3
+httpx~=0.28.1
 # Timezone database for zoneinfo (needed on Windows, harmless elsewhere)
 tzdata>=2024.1
