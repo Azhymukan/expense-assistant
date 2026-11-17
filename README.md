@@ -42,6 +42,16 @@ npm run dev
 ```
 Open http://localhost:5173.
 
+### Open it on a phone (same Wi-Fi)
+1. Find the laptop's Wi-Fi IP (Windows: `ipconfig`, e.g. `192.168.1.20`).
+2. `frontend/.env`: `VITE_API_URL=http://192.168.1.20:8000`
+3. `backend/.env`: add the frontend address to `CORS_ORIGINS`, e.g. `http://localhost:5173,http://192.168.1.20:5173`
+4. Start both servers so they accept connections from the network:
+   `uvicorn app.main:app --reload --host 0.0.0.0` and `npm run dev -- --host`
+5. On the phone open `http://192.168.1.20:5173` (Chrome → ⋮ → *Add to Home screen* for an app icon).
+
+The laptop must stay on. There is no login, so do this only on a network you trust (home, not public Wi-Fi).
+
 ### Tests and lint (no API key needed)
 ```bash
 cd backend
@@ -119,7 +129,7 @@ To switch to OpenRouter, change only `LLM_BASE_URL`, `LLM_MODEL` and the key. No
 | `app/main.py` | FastAPI endpoints and dependency injection (overridden in tests) |
 | `tests/` | pytest, with the LLM replaced by `FakeLLM` / `httpx.MockTransport` |
 | `eval_sentences.py` | Runs the sample sentences against the real model |
-| `frontend/src/` | `App.jsx` (UI), `api.js` (fetch wrapper with error messages) |
+| `frontend/src/` | `App.jsx` (UI: input, one-tap quick actions, month switcher, table, summary), `api.js` (fetch wrapper with error messages), `styles.css` (on phones each table row becomes a two-line card) |
 
 ### Technology choices
 - **FastAPI:** automatic request validation with Pydantic, Swagger docs out of the box, and dependency injection that makes it easy to swap in a fake LLM and a temp DB in tests.
@@ -153,9 +163,9 @@ To switch to OpenRouter, change only `LLM_BASE_URL`, `LLM_MODEL` and the key. No
 | `status` | When |
 |---|---|
 | `ok` | action executed |
-| `missing_data` | required data missing (amount / id), nothing saved |
-| `not_found` | deleting an ID that doesn't exist |
-| `rejected` | `unknown` intent (e.g. weather), politely declined |
+| `missing_data` | required data missing (amount / id / what to change), nothing saved |
+| `not_found` | deleting or changing an ID that doesn't exist |
+| `rejected` | `unknown` intent (e.g. weather), politely declined; or an amount in a currency other than PLN, nothing saved |
 | `error` | model output still invalid after the repair attempts |
 
 HTTP errors from `/query`: **429** when the LLM rate limit is hit (with a "try again in N s" hint), **503** when the LLM API is unavailable, times out, or the key is missing or invalid, and **422** for empty or too-long text.
@@ -184,16 +194,24 @@ All prompts are in `app/prompts.py`.
 
 | Prompt | Purpose |
 |---|---|
-| **Main prompt** (`MAIN_PROMPT`) | Defines the role (intent parser, never computes or chats), the 5 intents with their fields, the closed category list with examples per category, the date rules and the pre-computed reference dates. It also says **"NEVER invent the amount: if not stated, use null"**. |
+| **Main prompt** (`MAIN_PROMPT`) | Defines the role (intent parser, never computes or chats), the 6 intents with their fields (the 5 from the spec plus `update_expense`), the closed category list with examples per category, the date rules and the pre-computed reference dates. It also says **"NEVER invent the amount: if not stated, use null"**. |
 | **JSON-enforcing prompt** (`JSON_PROMPT`) | Output contract: exactly one JSON object with a fixed set of keys (an example object is shown), no markdown, no extra text, numbers as numbers, dates as YYYY-MM-DD. It is also backed by the API-level `response_format={"type": "json_object"}`. |
 | **Repair prompt** (`REPAIR_PROMPT`) | Sent only when **our** validator rejects the answer. It contains the previous answer and the exact Pydantic error list (e.g. ``field `category` is `fuel`, allowed: food, transport, …``) and asks for corrected JSON without inventing data. |
 
 **Strategy:**
 1. The system message is the main prompt plus the JSON prompt. The user message is the raw command. `temperature=0` makes parsing deterministic.
-2. Code validates everything (Pydantic): JSON syntax, known intent, amount > 0 with at most 2 decimals and a sanity maximum, category from the list, strict `YYYY-MM-DD` dates, no future date for a new expense, `date_from ≤ date_to`, and positive integers for `id` and `limit`.
+2. Code validates everything (Pydantic): JSON syntax, known intent, amount > 0 with at most 2 decimals and a sanity maximum, category from the list, strict `YYYY-MM-DD` dates, no future date for a new or changed expense, `currency` as a 3-letter ISO code, `date_from ≤ date_to`, and positive integers for `id` and `limit`.
 3. Invalid output gets a repair prompt, **at most `MAX_REPAIR_ATTEMPTS` = 2 times** (no infinite loop), and then the user gets a clear error. Groq's own JSON-mode failure (`HTTP 400 json_validate_failed`) is treated the same way.
 4. **Missing ≠ invalid.** A missing amount or id (`null`) is not repaired, because the model can't know it. The user is asked to repeat the command with the data, and nothing is saved.
 5. Commands are stateless: there is no conversation memory, as required by the spec.
+
+### Beyond the spec
+| Feature | How it works |
+|---|---|
+| **Edit by text** (`update_expense`) | "Change expense 7 to 45 PLN", "Expense 3 was transport", "Expense 4 was yesterday". The model returns the `id` and **only** the fields to change (others `null`); the repository updates just those columns. No id → asks for it; nothing to change → asks what to change. |
+| **Delete only when asked explicitly** | The prompt allows `delete_expense` only for an explicit "delete / remove / usuń / удали". Before this rule the model read "Expense 4 was yesterday" as a delete, which would have destroyed data; it is now an update (sentence 18 below). The Delete button asks for confirmation. |
+| **Currency check** | The model reports the currency the user named (`currency`: `PLN`, `EUR`, …, or `null`). The app stores PLN only, so "I spent 10 euro on coffee" is refused with a clear message instead of being silently saved as 10 PLN — that would corrupt every total. Amounts are never converted. |
+| **Month switcher** | The summary and the table show one month at a time with ‹ › buttons, so the table never has to cap the number of rows. |
 
 ---
 
@@ -248,36 +266,41 @@ The model returns only **what** to compute (category and date range). The total 
 
 ## 9. Sample sentences
 
-Results of `python eval_sentences.py` against the real model (`openai/gpt-oss-20b` on Groq), run on **Monday 2026-11-16** — expected dates below are relative to that day. **Result: 15/15 correct.** Sentence 8 was first answered with output that failed our validation and was fixed by one repair prompt, which shows the repair loop working on the real model.
+Results of `python eval_sentences.py` against the real model (`openai/gpt-oss-20b` on Groq), run on **Tuesday 2026-11-17** — expected dates below are relative to that day. **Result: 19/19 correct.** In an earlier run (2026-11-16) sentence 8 was first answered with output that failed our validation and was fixed by one repair prompt, which shows the repair loop working on the real model.
 
 | # | Sentence | Expected intent | Expected data | Repairs | Model correct? |
 |---|---|---|---|---|---|
-| 1 | I spent 42.50 PLN on dinner yesterday | add_expense | 42.50, food, 2026-11-15 | 0 | ✅ |
-| 2 | Add 120 PLN for fuel | add_expense | 120.00, transport, 2026-11-16 | 0 | ✅ |
+| 1 | I spent 42.50 PLN on dinner yesterday | add_expense | 42.50, food, 2026-11-16 | 0 | ✅ |
+| 2 | Add 120 PLN for fuel | add_expense | 120.00, transport, 2026-11-17 | 0 | ✅ |
 | 3 | I spent 30 PLN on the cinema on Saturday | add_expense | 30.00, entertainment, 2026-11-14 | 0 | ✅ |
 | 4 | Paid 89.99 for internet | add_expense | 89.99, bills | 0 | ✅ |
 | 5 | Bought new sneakers for 350 zł | add_expense | 350.00, shopping | 0 | ✅ |
 | 6 | Pharmacy 23,40 | add_expense | 23.40, health | 0 | ✅ |
 | 7 | Add an expense for dinner | add_expense | amount = null → "No amount given…" | 0 | ✅ |
-| 8 | How much did I spend on food this month? | summary | food, 2026-11-01 … 2026-11-16 | 1 | ✅ |
+| 8 | How much did I spend on food this month? | summary | food, 2026-11-01 … 2026-11-17 | 0 | ✅ |
 | 9 | How much did I spend on transport in October? | summary | transport, 2026-10-01 … 2026-10-31 | 0 | ✅ |
 | 10 | Show my last 5 expenses | list_expenses | limit 5 | 0 | ✅ |
-| 11 | Show expenses from this week | list_expenses | 2026-11-16 … 2026-11-16 | 0 | ✅ |
+| 11 | Show expenses from this week | list_expenses | 2026-11-16 … 2026-11-17 | 0 | ✅ |
 | 12 | Delete expense number 7 | delete_expense | id 7 | 0 | ✅ |
 | 13 | What's the weather like? | unknown | — (polite refusal) | 0 | ✅ |
 | 14 | Wydałem 15 zł na kawę (Polish) | add_expense | 15.00, food | 0 | ✅ |
 | 15 | Потратил 200 злотых на такси (Russian) | add_expense | 200.00, transport | 0 | ✅ |
+| 16 | Change expense 7 to 45 PLN | update_expense | id 7, amount 45.00, category unchanged | 0 | ✅ |
+| 17 | Expense 3 was transport | update_expense | id 3, category transport, amount unchanged | 0 | ✅ |
+| 18 | Expense 4 was yesterday | update_expense (**not** delete) | id 4, date 2026-11-16 | 0 | ✅ |
+| 19 | I spent 10 euro on coffee | add_expense | 10.00, currency EUR → refused, nothing saved | 0 | ✅ |
 
 ---
 
 ## 10. Tests and CI
 
-`backend/tests/` has 85 tests, and none of them needs an API key or the internet:
+`backend/tests/` has 103 tests, and none of them needs an API key or the internet:
 - `test_agent.py`: agent with `FakeLLM`. Covers every intent, the repair loop (fixed on the 2nd try, and given up after 2 repairs), missing data saving nothing, a non-existent id, LLM errors and logging.
 - `test_validation.py`: negative or zero amount, too many decimals, unknown category, invalid or future dates, invalid JSON (prose, single quotes, cut-off, empty), unknown intent, and bad id or limit.
 - `test_summary.py`: SQL totals are exact (`0.10 + 0.20 = 0.30`, 1000 × 0.01), grouped by category, with inclusive date ranges.
 - `test_api.py`: HTTP endpoints, including 404, 422, 429 and 503.
 - `test_llm_client.py`: provider errors with `httpx.MockTransport` (429, 5xx, timeout, 401, `json_validate_failed`).
+- `test_update_and_currency.py`: editing only the given fields, missing id / nothing to change, non-existent id, future dates, refusing non-PLN amounts.
 - `test_prompts.py`: pre-computed dates (Monday week start, year boundary, leap year).
 
 CI (`.github/workflows/ci.yml`) runs on every push and PR:
@@ -289,6 +312,5 @@ CI (`.github/workflows/ci.yml`) runs on every push and PR:
 ---
 
 ## 11. Limitations
-- Only PLN is supported. Other currencies are not converted.
-- Expenses can't be edited by text (the intent would be `unknown`). Delete and re-add instead.
+- Only PLN is supported. An amount in another currency is refused (not converted).
 - Commands are stateless by design, so "delete the last one" is not resolved from previous messages.
