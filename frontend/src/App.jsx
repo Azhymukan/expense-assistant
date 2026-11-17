@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { deleteExpense, fetchExpenses, fetchSummary, sendQuery } from "./api.js";
 
-const EXAMPLES = [
-  "I spent 42.50 PLN on dinner yesterday",
-  "Add 120 PLN for fuel",
-  "How much did I spend on food this month?",
-  "Show my last 5 expenses",
+// One-tap commands: a short label for the button, the full sentence goes to the agent.
+// "This month" total is not here — it is always visible in the summary below.
+const QUICK_ACTIONS = [
+  { label: "Today", command: "Show my expenses from today" },
+  { label: "This week", command: "Show my expenses from this week" },
+  { label: "Last 5", command: "Show my last 5 expenses" },
+  { label: "Last month total", command: "How much did I spend last month?" },
 ];
 
 // Current month range in local time, as YYYY-MM-DD strings.
@@ -49,10 +51,10 @@ export default function App() {
     refresh();
   }, [refresh]);
 
-  async function handleSubmit(e) {
-    e.preventDefault();
-    const command = text.trim();
-    if (!command || sending) return;
+  // Shared by the input form and the quick-action buttons.
+  // Returns true when the agent executed the command.
+  async function run(command) {
+    if (!command || sending) return false;
     setSending(true);
     try {
       const res = await sendQuery(command);
@@ -60,13 +62,20 @@ export default function App() {
       // For "list" commands, show the returned rows inside the reply box.
       const items = res.intent === "list_expenses" ? res.data?.expenses : null;
       setReply({ kind, text: res.message, items });
-      if (res.status === "ok") setText("");
+      return res.status === "ok";
     } catch (err) {
       setReply({ kind: "error", text: err.message });
+      return false;
     } finally {
       setSending(false);
       refresh();
     }
+  }
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    // Clear the input only on success, so a "missing amount" reply keeps the text to fix.
+    if (await run(text.trim())) setText("");
   }
 
   async function handleDelete(id) {
@@ -102,9 +111,16 @@ export default function App() {
         </button>
       </form>
       <div className="examples">
-        {EXAMPLES.map((ex) => (
-          <button key={ex} type="button" className="chip" onClick={() => setText(ex)}>
-            {ex}
+        {QUICK_ACTIONS.map((a) => (
+          <button
+            key={a.label}
+            type="button"
+            className="chip"
+            title={a.command}
+            disabled={sending}
+            onClick={() => run(a.command)}
+          >
+            {a.label}
           </button>
         ))}
       </div>
