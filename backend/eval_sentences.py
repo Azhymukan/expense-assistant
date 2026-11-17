@@ -14,7 +14,7 @@ import time
 from app.agent import DecisionError, ExpenseAgent, Trace, today_in
 from app.config import get_settings
 from app.database import ExpenseRepository
-from app.llm_client import LLMError, OpenAICompatibleClient
+from app.llm_client import LLMError, LLMRateLimitError, OpenAICompatibleClient
 from app.prompts import _month_range
 
 
@@ -88,12 +88,31 @@ def normalize(value):
         return value.value
     if isinstance(value, dt.date):
         return value.isoformat()
+    if isinstance(value, int) and not isinstance(value, bool):
+        return str(value)  # id / limit: show "7", not "7.00"
     try:
         from decimal import Decimal
 
         return f"{Decimal(str(value)):.2f}"
     except Exception:
         return str(value)
+
+
+def decide_with_retry(agent, text, today, trace, attempts: int = 3):
+    """The free tier limits tokens per minute; wait and retry instead of failing.
+
+    Only this evaluation script retries. The app itself reports 429 to the user.
+    """
+    for attempt in range(attempts + 1):
+        try:
+            return agent._decide(text, today, trace)
+        except LLMRateLimitError as e:
+            if attempt == attempts:
+                raise
+            wait = e.retry_after or 20
+            print(f"<!-- rate limit, waiting {wait:.0f}s -->", file=sys.stderr)
+            time.sleep(wait + 1)
+            trace.llm_calls.clear()  # count repairs of the successful try only
 
 
 def main() -> None:
@@ -115,7 +134,7 @@ def main() -> None:
     for i, (text, expected) in enumerate(cases, 1):
         trace = Trace(text=text)
         try:
-            d = agent._decide(text, today, trace)
+            d = decide_with_retry(agent, text, today, trace)
             got = {k: normalize(getattr(d, k)) for k in expected}
             want = {k: normalize(v) for k, v in expected.items()}
             ok = got == want
