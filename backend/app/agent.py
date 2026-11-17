@@ -30,11 +30,18 @@ logger = logging.getLogger("agent")
 
 MISSING_MESSAGES = {
     "amount": "No amount given. Please enter the command again, including the amount.",
-    "id": "No expense ID given. Please enter the command again, e.g. 'Delete expense 7'.",
+    "id": (
+        "No expense ID given. Please enter the command again with the expense number, "
+        "e.g. 'Delete expense 7' or 'Change expense 7 to 45 PLN'."
+    ),
+    "changes": (
+        "Nothing to change was given. Please say what to change, "
+        "e.g. 'Change expense 7 to 45 PLN' or 'Expense 7 was transport'."
+    ),
 }
 UNKNOWN_MESSAGE = (
-    "Sorry, I can only help with expenses: adding them, listing them, "
-    "summarizing them and deleting them."
+    "Sorry, I can only help with expenses: adding, listing, summarizing, "
+    "changing and deleting them."
 )
 
 
@@ -77,8 +84,12 @@ def parse_decision(raw: str, today: dt.date) -> LLMDecision:
     except ValidationError as e:
         raise DecisionError([_format_pydantic_error(err) for err in e.errors()]) from None
 
-    # A new expense dated in the future is almost certainly a date-conversion mistake.
-    if decision.intent == "add_expense" and decision.date and decision.date > today:
+    # An expense dated in the future is almost certainly a date-conversion mistake.
+    if (
+        decision.intent in ("add_expense", "update_expense")
+        and decision.date
+        and decision.date > today
+    ):
         raise DecisionError(
             [f"field `date` is {decision.date}, which is in the future (today is {today})"]
         )
@@ -178,12 +189,27 @@ class ExpenseAgent:
                 data={"missing": missing},
             )
 
+        currency = decision.foreign_currency()
+        if currency and decision.intent in ("add_expense", "update_expense"):
+            # Saving "10 EUR" as 10 PLN would silently corrupt every total.
+            trace.action = f"none (currency {currency})"
+            return AgentResponse(
+                status="rejected",
+                intent=decision.intent,
+                message=(
+                    f"Only PLN is supported, but the amount is in {currency}. "
+                    "Nothing was saved. Please enter the amount in PLN."
+                ),
+                data={"currency": currency},
+            )
+
         trace.action = decision.intent
         handler = {
             "add_expense": self._add,
             "list_expenses": self._list,
             "summary": self._summary,
             "delete_expense": self._delete,
+            "update_expense": self._update,
             "unknown": self._unknown,
         }[decision.intent]
         return handler(decision, today)
@@ -290,6 +316,29 @@ class ExpenseAgent:
                 f"{deleted.category.value} ({deleted.description}, {deleted.date})."
             ),
             data={"expense": deleted.model_dump(mode="json")},
+        )
+
+    def _update(self, d: LLMDecision, today: dt.date) -> AgentResponse:
+        before = self.repo.get(d.id)
+        if before is None:
+            return AgentResponse(
+                status="not_found",
+                intent="update_expense",
+                message=f"Expense #{d.id} does not exist.",
+                data={"id": d.id},
+            )
+        after = self.repo.update(d.id, **d.changes())
+        return AgentResponse(
+            status="ok",
+            intent="update_expense",
+            message=(
+                f"Updated expense #{after.id}: {format_pln(after.amount)} — "
+                f"{after.category.value} ({after.description}, {after.date})."
+            ),
+            data={
+                "before": before.model_dump(mode="json"),
+                "expense": after.model_dump(mode="json"),
+            },
         )
 
     def _unknown(self, d: LLMDecision, today: dt.date) -> AgentResponse:

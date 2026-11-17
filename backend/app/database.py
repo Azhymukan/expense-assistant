@@ -104,6 +104,35 @@ class ExpenseRepository:
             conn.execute("DELETE FROM expenses WHERE id = ?", (expense_id,))
         return existing
 
+    def update(
+        self,
+        expense_id: int,
+        amount: Decimal | None = None,
+        category: Category | None = None,
+        date: dt.date | None = None,
+        description: str | None = None,
+    ) -> Expense | None:
+        """Change only the given fields (None = keep). Returns the updated expense,
+        or None if it does not exist."""
+        # Column names come from this fixed list, values are parameters -> no SQL injection.
+        changes = {
+            "amount": to_grosze(amount) if amount is not None else None,
+            "category": category.value if category is not None else None,
+            "date": date.isoformat() if date is not None else None,
+            "description": description,
+        }
+        changes = {col: val for col, val in changes.items() if val is not None}
+        if self.get(expense_id) is None:
+            return None
+        if changes:
+            assignments = ", ".join(f"{col} = ?" for col in changes)
+            with self._connect() as conn:
+                conn.execute(
+                    f"UPDATE expenses SET {assignments} WHERE id = ?",
+                    [*changes.values(), expense_id],
+                )
+        return self.get(expense_id)
+
     @staticmethod
     def _filters(
         category: Category | None, date_from: dt.date | None, date_to: dt.date | None

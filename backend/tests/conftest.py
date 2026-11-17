@@ -48,6 +48,7 @@ def decision(**fields) -> dict:
         "date_to": None,
         "limit": None,
         "id": None,
+        "currency": None,
     }
     base.update(fields)
     return base

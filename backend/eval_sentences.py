@@ -78,6 +78,23 @@ def expected_cases(today: dt.date) -> list[tuple[str, dict]]:
             "Потратил 200 злотых на такси",
             {"intent": "add_expense", "amount": "200", "category": "transport"},
         ),
+        (
+            "Change expense 7 to 45 PLN",
+            {"intent": "update_expense", "id": 7, "amount": "45", "category": None},
+        ),
+        (
+            "Expense 3 was transport",
+            {"intent": "update_expense", "id": 3, "category": "transport", "amount": None},
+        ),
+        (
+            # Must NOT be delete_expense: deleting is only for an explicit "delete/remove".
+            "Expense 4 was yesterday",
+            {"intent": "update_expense", "id": 4, "date": yesterday},
+        ),
+        (
+            "I spent 10 euro on coffee",
+            {"intent": "add_expense", "amount": "10", "currency": "EUR"},
+        ),
     ]
 
 

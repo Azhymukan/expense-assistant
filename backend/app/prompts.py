@@ -72,9 +72,15 @@ INTENTS
     optional fields: category, date_from, date_to, limit
 - summary: the user asks HOW MUCH was spent (a total).
     optional fields: category, date_from, date_to
-- delete_expense: the user wants to delete/remove an expense by its number.
+- delete_expense: ONLY when the user explicitly asks to delete/remove an expense by its
+  number ("delete", "remove", "usuń", "удали"). Deleting cannot be undone, so if the user
+  does not say delete/remove, it is NOT delete_expense.
     fields: id
-- unknown: anything else (weather, jokes, general questions, editing, budgets, ...).
+- update_expense: the user wants to change/correct an existing expense by its number
+  ("change expense 7 to 45 PLN", "expense 7 was transport", "expense 4 was yesterday",
+  "expense 2 should be 30").
+    fields: id + ONLY the fields the user wants to change; every other field is null.
+- unknown: anything else (weather, jokes, general questions, budgets, ...).
 
 FIELDS
 - amount: number in PLN, e.g. 42.50. Use a dot as decimal separator. NEVER invent it:
@@ -87,15 +93,20 @@ FIELDS
   shopping = clothes, electronics, household items, gifts;
   health = pharmacy, medicine, doctor, dentist, gym;
   other = anything that does not clearly fit above.
-  For add_expense, if nothing matches use "other". For list/summary use null unless the
-  user named a category.
+  For add_expense, if nothing matches use "other". For list/summary/update use null unless
+  the user named a category.
 - date (add_expense): YYYY-MM-DD. If the user gave no date, use TODAY.
+  For update_expense: only the NEW date if the user wants to change it, else null.
 - date_from / date_to (list/summary): YYYY-MM-DD, inclusive. null = no limit.
   If the user gave no period, both are null.
 - description: a short (1-5 words) description of what was bought, in the user's words,
   e.g. "dinner", "fuel". null if nothing useful.
+  For update_expense: only a NEW description the user explicitly gives, else null.
 - limit (list_expenses): how many expenses to show ("last 5" -> 5), else null.
-- id (delete_expense): the expense number as an integer, else null.
+- id (delete_expense, update_expense): the expense number as an integer, else null.
+- currency: 3-letter ISO code of the currency the user named with the amount:
+  zł / złoty / zloty / PLN / злотых -> "PLN"; euro / € -> "EUR"; dollar / $ -> "USD".
+  null if the user named no currency. Never convert amounts between currencies.
 
 DATE RULES (use the reference dates below, do not calculate dates yourself)
 - "today" -> TODAY; "yesterday" -> yesterday.
@@ -123,6 +134,7 @@ JSON_SCHEMA_EXAMPLE = {
     "date_to": None,
     "limit": None,
     "id": None,
+    "currency": "PLN",
 }
 
 JSON_PROMPT = f"""OUTPUT FORMAT — STRICT
@@ -130,7 +142,8 @@ Respond with ONE JSON object and NOTHING else: no markdown, no ``` fences, no co
 no explanations, no text before or after.
 The object must contain exactly these keys (use null for anything that does not apply):
 {json.dumps(JSON_SCHEMA_EXAMPLE, indent=2)}
-- "intent" must be one of: add_expense, list_expenses, summary, delete_expense, unknown.
+- "intent" must be one of: add_expense, list_expenses, summary, delete_expense,
+  update_expense, unknown.
 - "amount" is a JSON number (not a string), "limit" and "id" are integers.
 - dates are strings in YYYY-MM-DD format.
 """

@@ -27,8 +27,20 @@ class Category(StrEnum):
 
 
 ALLOWED_CATEGORIES = [c.value for c in Category]
-Intent = Literal["add_expense", "list_expenses", "summary", "delete_expense", "unknown"]
-ALLOWED_INTENTS = ["add_expense", "list_expenses", "summary", "delete_expense", "unknown"]
+Intent = Literal[
+    "add_expense", "list_expenses", "summary", "delete_expense", "update_expense", "unknown"
+]
+ALLOWED_INTENTS = [
+    "add_expense",
+    "list_expenses",
+    "summary",
+    "delete_expense",
+    "update_expense",
+    "unknown",
+]
+# The app stores PLN only. The model reports the currency the user named, and the agent
+# refuses other currencies instead of silently saving "10 euro" as 10 PLN.
+APP_CURRENCY = "PLN"
 
 # Sanity limit: protects against the model inventing absurd amounts (e.g. 4250000).
 MAX_AMOUNT = Decimal("1000000")
@@ -83,6 +95,7 @@ class LLMDecision(BaseModel):
     date_to: dt.date | None = None
     limit: int | None = None
     id: int | None = None
+    currency: str | None = None
 
     @field_validator("intent", mode="before")
     @classmethod
@@ -147,6 +160,19 @@ class LLMDecision(BaseModel):
             raise ValueError(f"field `{info.field_name}` is `{v}`, it must be greater than 0")
         return v
 
+    @field_validator("currency", mode="before")
+    @classmethod
+    def _currency_code(cls, v: Any) -> Any:
+        if v is None or v == "":
+            return None
+        code = str(v).strip().upper()
+        if len(code) != 3 or not code.isalpha():
+            raise ValueError(
+                f"field `currency` is `{v}`, it must be a 3-letter ISO code like PLN or EUR, "
+                "or null if the user named no currency"
+            )
+        return code
+
     @field_validator("description", mode="before")
     @classmethod
     def _clean_description(cls, v: Any) -> Any:
@@ -166,9 +192,27 @@ class LLMDecision(BaseModel):
         """Required data the USER did not provide (we never let the model guess it)."""
         if self.intent == "add_expense" and self.amount is None:
             return ["amount"]
-        if self.intent == "delete_expense" and self.id is None:
+        if self.intent in ("delete_expense", "update_expense") and self.id is None:
             return ["id"]
+        if self.intent == "update_expense" and not self.changes():
+            return ["changes"]
         return []
+
+    def changes(self) -> dict[str, Any]:
+        """Fields an update_expense command wants to change (None = keep the old value)."""
+        fields = {
+            "amount": self.amount,
+            "category": self.category,
+            "date": self.date,
+            "description": self.description,
+        }
+        return {k: v for k, v in fields.items() if v is not None}
+
+    def foreign_currency(self) -> str | None:
+        """The currency code if the user named one other than PLN, else None."""
+        if self.currency and self.currency != APP_CURRENCY:
+            return self.currency
+        return None
 
 
 # ---------- API models ----------
