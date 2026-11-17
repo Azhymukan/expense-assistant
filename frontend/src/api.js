@@ -29,7 +29,9 @@ async function request(path, options = {}) {
 export const sendQuery = (text) =>
   request("/query", { method: "POST", body: JSON.stringify({ text }) });
 
-export const fetchExpenses = () => request("/expenses?limit=200");
+// All expenses of one period (the table shows one month at a time, so there is no row cap).
+export const fetchExpenses = (dateFrom, dateTo) =>
+  request(`/expenses?date_from=${dateFrom}&date_to=${dateTo}`);
 
 export const fetchSummary = (dateFrom, dateTo) =>
   request(`/expenses/summary?date_from=${dateFrom}&date_to=${dateTo}`);

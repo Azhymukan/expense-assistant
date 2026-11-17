@@ -36,6 +36,13 @@ button {
 button:disabled { opacity: 0.5; cursor: not-allowed; }
 button.danger { background: transparent; color: var(--error); padding: 6px 10px; font-weight: 500; }
 button.danger:hover { background: #fdecec; }
+button.ghost {
+  background: transparent; color: var(--text); border: 1px solid var(--border);
+  padding: 2px 12px; font-size: 20px; line-height: 1.4;
+}
+
+.month-nav { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.month-nav h2 { margin: 0; min-width: 150px; text-align: center; }
 
 .examples { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 16px; }
 .chip {
@@ -75,7 +82,32 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .badge-health { background: #e3f6f8; color: #11727d; }
 .badge-other { background: #eef0f3; color: #4a5263; }
 
+/* Phone: each table row becomes a two-line card, so nothing has to be hidden.
+     dinner                         42.50 PLN
+     #7  2026-11-15  food              Delete   */
 @media (max-width: 600px) {
   .command { flex-direction: column; }
-  th:nth-child(4), td:nth-child(4) { display: none; }
+  thead { display: none; }
+  table, tbody { display: block; }
+  tbody tr {
+    display: grid;
+    grid-template-columns: auto auto 1fr auto;
+    grid-template-areas:
+      "desc desc desc amount"
+      "id   date cat  del";
+    align-items: center;
+    column-gap: 8px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  tbody tr.empty { display: block; }
+  tbody td { border: none; padding: 2px 0; }
+  .c-desc { grid-area: desc; font-weight: 500; overflow-wrap: anywhere; }
+  .c-id { grid-area: id; color: var(--muted); font-size: 13px; }
+  .c-date { grid-area: date; color: var(--muted); font-size: 13px; }
+  .c-cat { grid-area: cat; }
+  .c-amount { grid-area: amount; font-weight: 600; white-space: nowrap; }
+  .c-date { white-space: nowrap; }
+  .c-del { grid-area: del; justify-self: end; }
+  .c-del button { padding: 4px 8px; }
 }
