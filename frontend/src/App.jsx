@@ -1,71 +1,78 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { deleteExpense, fetchExpenses, fetchSummary, sendQuery } from "./api.js";
+import Composer from "./components/Composer.jsx";
+import ExpenseTable from "./components/ExpenseTable.jsx";
+import Reply from "./components/Reply.jsx";
+import Summary from "./components/Summary.jsx";
+import { monthRange, pln } from "./format.js";
 
-// One-tap commands: a short label for the button, the full sentence goes to the agent.
-// "This month" total is not here — it is always visible in the summary below.
-const QUICK_ACTIONS = [
-  { label: "Today", command: "Show my expenses from today" },
-  { label: "This week", command: "Show my expenses from this week" },
-  { label: "Last 5", command: "Show my last 5 expenses" },
-  { label: "Last month total", command: "How much did I spend last month?" },
-];
-
-// Month range in local time as YYYY-MM-DD strings. offset 0 = this month, -1 = last month...
-function monthRange(offset) {
-  const now = new Date();
-  const first = new Date(now.getFullYear(), now.getMonth() + offset, 1);
-  const pad = (n) => String(n).padStart(2, "0");
-  const y = first.getFullYear();
-  const m = first.getMonth() + 1;
-  const lastDay = new Date(y, m, 0).getDate();
-  return {
-    from: `${y}-${pad(m)}-01`,
-    to: `${y}-${pad(m)}-${pad(lastDay)}`,
-    label: first.toLocaleString("en", { month: "long", year: "numeric" }),
-  };
-}
-
-const pln = (amount) => `${Number(amount).toFixed(2)} PLN`;
-
+// App = state + wiring. Each piece of UI lives in src/components/.
+//   Composer      -> text input, quick actions, examples, voice input
+//   Reply         -> the agent's answer to the last command
+//   Summary       -> month total + per-category bars (from GET /expenses/summary)
+//   ExpenseTable  -> the month's expenses (from GET /expenses), edit / delete
 export default function App() {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [reply, setReply] = useState(null); // { kind: "ok" | "warn" | "error", text, items? }
   const [expenses, setExpenses] = useState([]);
   const [summary, setSummary] = useState(null);
+  const [prevSummary, setPrevSummary] = useState(null);
   const [loadError, setLoadError] = useState(null);
-  const [monthOffset, setMonthOffset] = useState(0); // which month the summary + table show
-  const month = monthRange(monthOffset);
+  const [monthOffset, setMonthOffset] = useState(0); // 0 = this month, -1 = last month...
+  const [filter, setFilter] = useState(null); // category shown in the table, null = all
+  const [theme, toggleTheme] = useTheme();
+  const inputRef = useRef(null);
 
-  // Refresh table + summary for the shown month. Called on start, on month change
-  // and after EVERY action.
+  const month = monthRange(monthOffset);
+  const prevMonth = monthRange(monthOffset - 1);
+
+  // Reload table + summaries for the shown month. Runs on start, on month change
+  // and after EVERY action, so the screen always matches the database.
   const refresh = useCallback(async () => {
     try {
-      const [list, sum] = await Promise.all([
+      const [list, sum, prev] = await Promise.all([
         fetchExpenses(month.from, month.to),
         fetchSummary(month.from, month.to),
+        fetchSummary(prevMonth.from, prevMonth.to),
       ]);
       setExpenses(list);
       setSummary(sum);
+      setPrevSummary(prev);
       setLoadError(null);
     } catch (e) {
       setLoadError(e.message);
     }
-  }, [month.from, month.to]);
+  }, [month.from, month.to, prevMonth.from, prevMonth.to]);
 
   useEffect(() => {
     refresh();
   }, [refresh]);
 
-  // Shared by the input form and the quick-action buttons.
-  // Returns true when the agent executed the command.
+  // A category filter belongs to one month; switching months clears it.
+  useEffect(() => setFilter(null), [monthOffset]);
+
+  // "/" focuses the input (desktop shortcut).
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === "/" && document.activeElement?.tagName !== "INPUT") {
+        e.preventDefault();
+        inputRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // Send one command to the agent. Shared by the input and the quick actions.
+  // Returns true when the agent executed it.
   async function run(command) {
     if (!command || sending) return false;
     setSending(true);
     try {
       const res = await sendQuery(command);
       const kind = res.status === "ok" ? "ok" : res.status === "error" ? "error" : "warn";
-      // For "list" commands, show the returned rows inside the reply box.
+      // For "list" commands, show the returned rows inside the reply.
       const items = res.intent === "list_expenses" ? res.data?.expenses : null;
       setReply({ kind, text: res.message, items });
       return res.status === "ok";
@@ -84,12 +91,19 @@ export default function App() {
     if (await run(text.trim())) setText("");
   }
 
-  async function handleDelete(e) {
+  // Editing goes through the agent too: prefill the command, the user types the change.
+  function handleEdit(expense) {
+    setText(`Change expense ${expense.id} to `);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    inputRef.current?.focus();
+  }
+
+  async function handleDelete(expense) {
     // Deleting can't be undone and a phone tap can easily miss — ask first.
-    const what = `#${e.id}: ${pln(e.amount)} — ${e.description} (${e.date})`;
+    const what = `#${expense.id}: ${pln(expense.amount)} — ${expense.description} (${expense.date})`;
     if (!window.confirm(`Delete expense ${what}?`)) return;
     try {
-      await deleteExpense(e.id);
+      await deleteExpense(expense.id);
       setReply({ kind: "ok", text: `Deleted expense ${what}.` });
     } catch (err) {
       setReply({ kind: "error", text: err.message });
@@ -100,135 +114,97 @@ export default function App() {
 
   return (
     <main className="container">
-      <header>
-        <h1>Expense Assistant</h1>
-        <p className="muted">Just type what you spent — the AI sorts it into categories.</p>
+      <header className="topbar">
+        <div className="brand">
+          <span className="logo" aria-hidden="true">
+            💸
+          </span>
+          <div>
+            <h1>Expense Assistant</h1>
+            <p className="muted">Type what you spent — AI sorts it out.</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={toggleTheme}
+          aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+          title="Toggle theme"
+        >
+          {theme === "dark" ? "☀️" : "🌙"}
+        </button>
       </header>
 
-      <form className="command" onSubmit={handleSubmit}>
-        <input
-          type="text"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="e.g. I spent 42.50 PLN on dinner yesterday"
-          maxLength={500}
-          disabled={sending}
-          autoFocus
-        />
-        <button type="submit" disabled={sending || !text.trim()}>
-          {sending ? "Thinking…" : "Send"}
-        </button>
-      </form>
-      <div className="examples">
-        {QUICK_ACTIONS.map((a) => (
-          <button
-            key={a.label}
-            type="button"
-            className="chip"
-            title={a.command}
-            disabled={sending}
-            onClick={() => run(a.command)}
-          >
-            {a.label}
-          </button>
-        ))}
-      </div>
+      <Composer
+        text={text}
+        setText={setText}
+        sending={sending}
+        onSubmit={handleSubmit}
+        onCommand={run}
+        inputRef={inputRef}
+      />
 
-      {reply && (
-        <div className={`reply reply-${reply.kind}`} role="status">
-          <strong>Agent:</strong> {reply.text}
-          {reply.items?.length > 0 && (
-            <ul>
-              {reply.items.map((e) => (
-                <li key={e.id}>
-                  #{e.id} · {e.date} · {e.category} · {e.description} · {pln(e.amount)}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-      {loadError && <div className="reply reply-error">{loadError}</div>}
+      <Reply reply={reply} onClose={() => setReply(null)} />
+      {loadError && <Reply reply={{ kind: "error", text: loadError }} onClose={() => setLoadError(null)} />}
 
-      <section className="summary">
-        <div className="month-nav">
-          <button
-            type="button"
-            className="ghost"
-            aria-label="Previous month"
-            onClick={() => setMonthOffset((o) => o - 1)}
-          >
-            ‹
-          </button>
-          <h2>{month.label}</h2>
-          <button
-            type="button"
-            className="ghost"
-            aria-label="Next month"
-            disabled={monthOffset >= 0}
-            onClick={() => setMonthOffset((o) => o + 1)}
-          >
-            ›
-          </button>
-        </div>
-        <div className="total">{summary ? pln(summary.total) : "—"}</div>
-        <div className="categories">
-          {summary?.by_category.length ? (
-            summary.by_category.map((c) => (
-              <div key={c.category} className="cat">
-                <span className={`badge badge-${c.category}`}>{c.category}</span>
-                <span>{pln(c.total)}</span>
-              </div>
-            ))
-          ) : (
-            <span className="muted">No expenses in {month.label}.</span>
-          )}
-        </div>
-      </section>
+      <Summary
+        month={month}
+        prevMonth={prevMonth}
+        summary={summary}
+        prevSummary={prevSummary}
+        offset={monthOffset}
+        setOffset={setMonthOffset}
+        filter={filter}
+        setFilter={setFilter}
+      />
 
-      <section>
-        <h2>Expenses · {month.label}</h2>
-        <table>
-          <thead>
-            <tr>
-              <th>ID</th>
-              <th>Date</th>
-              <th>Category</th>
-              <th>Description</th>
-              <th className="num">Amount</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {expenses.length === 0 && (
-              <tr className="empty">
-                <td colSpan={6} className="muted center">
-                  {monthOffset === 0
-                    ? "Nothing here yet — add your first expense above."
-                    : `No expenses in ${month.label}.`}
-                </td>
-              </tr>
-            )}
-            {expenses.map((e) => (
-              <tr key={e.id}>
-                {/* Class names place each cell in the phone "card" layout (styles.css). */}
-                <td className="c-id">#{e.id}</td>
-                <td className="c-date">{e.date}</td>
-                <td className="c-cat">
-                  <span className={`badge badge-${e.category}`}>{e.category}</span>
-                </td>
-                <td className="c-desc">{e.description}</td>
-                <td className="num c-amount">{pln(e.amount)}</td>
-                <td className="c-del">
-                  <button className="danger" onClick={() => handleDelete(e)}>
-                    Delete
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
+      <ExpenseTable
+        expenses={expenses}
+        month={month}
+        filter={filter}
+        clearFilter={() => setFilter(null)}
+        onEdit={handleEdit}
+        onDelete={handleDelete}
+        isCurrentMonth={monthOffset === 0}
+      />
+
+      <footer className="muted small">
+        Totals are computed by the database, not by the AI.
+      </footer>
     </main>
   );
+}
+
+// Light/dark theme. Follows the system setting until the user picks one;
+// the choice is remembered in this browser (localStorage may be unavailable).
+function useTheme() {
+  const [theme, setTheme] = useState(() => {
+    try {
+      const saved = localStorage.getItem("theme");
+      if (saved === "light" || saved === "dark") return saved;
+    } catch {
+      /* private mode etc. */
+    }
+    return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  });
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute(
+      "content",
+      theme === "dark" ? "#12151c" : "#f5f6fa",
+    );
+  }, [theme]);
+
+  function toggle() {
+    const next = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    try {
+      localStorage.setItem("theme", next);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  return [theme, toggle];
 }
