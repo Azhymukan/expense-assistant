@@ -132,8 +132,9 @@ export default function App() {
 
   const undoDelete = (expense) => ({ label: "Undo", run: () => handleRestore(expense) });
 
-  // No confirmation needed: the expense goes to the trash and "Undo" brings it back.
-  const handleDelete = (expense) =>
+  // Ask first (a phone tap can easily miss); after that the reply still offers "Undo".
+  function handleDelete(expense) {
+    if (!window.confirm(`Move expense ${describe(expense)} to the trash?`)) return;
     act(
       () => deleteExpense(expense.id),
       () => ({
@@ -142,6 +143,7 @@ export default function App() {
         action: undoDelete(expense),
       }),
     );
+  }
 
   const handleRestore = (expense) =>
     act(
