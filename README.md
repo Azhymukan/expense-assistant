@@ -10,6 +10,49 @@ what you want, validates it, and saves, lists, sums up or deletes expenses.
 
 No GPU and no local models: the only AI call is an HTTPS request to a cloud API.
 
+<p align="center">
+  <img src="docs/screenshots/desktop.png" alt="Desktop view: input, month summary with category bars, expenses grouped by day" width="62%">
+  &nbsp;
+  <img src="docs/screenshots/phone-dark.png" alt="Phone view in dark mode" width="26%">
+</p>
+
+### What it can do
+- **Add, list, sum up, change and delete** expenses by typing (English, Polish or Russian), or by voice 🎤 where the browser supports it.
+- **One-tap quick actions** (today, this week, last 5, last month) and a *What can I type?* panel with example commands.
+- **Month summary**: total, change vs the previous month, a bar per category — tap a category to filter the table.
+- **Expenses grouped by day** with day totals; ✏️ prefills a "Change expense N to …" command, 🗑️ deletes after a confirmation.
+- **Phone-friendly** layout (rows become cards) and **light / dark theme**.
+- The AI only *understands* the sentence. Everything is validated in code, and **all totals come from SQL**.
+
+### Project structure
+```
+expense-assistant/
+├── backend/                  Python API (FastAPI)
+│   ├── app/
+│   │   ├── main.py           HTTP endpoints: /query, /expenses, /expenses/summary, /health
+│   │   ├── agent.py          the agent: text → LLM → validation (+repair) → action → reply
+│   │   ├── prompts.py        the 3 prompts + pre-computed reference dates
+│   │   ├── llm_client.py     HTTPS call to Groq, provider errors → clear exceptions
+│   │   ├── schemas.py        Pydantic models: what the LLM must return + API responses
+│   │   ├── database.py       SQLite storage, totals with SQL SUM
+│   │   └── config.py         settings read from backend/.env
+│   ├── tests/                pytest (LLM mocked: no key, no internet)
+│   ├── eval_sentences.py     checks sample sentences against the real model
+│   ├── requirements*.txt     Python dependencies
+│   └── .env.example          config template (copy to .env, add your key)
+├── frontend/                 React UI (Vite)
+│   ├── src/
+│   │   ├── App.jsx           state + wiring of the components
+│   │   ├── components/       Composer (input), Reply, Summary, ExpenseTable
+│   │   ├── api.js            calls to the backend
+│   │   ├── format.js         money/date formatting, category icons
+│   │   └── styles.css        look & feel, phone layout, dark theme
+│   └── index.html
+├── docs/screenshots/         images used in this README
+├── .github/workflows/ci.yml  CI: lint, tests, build on every push
+└── CHECKLIST.md              what I verify after AI-generated code
+```
+
 ---
 
 ## 1. How to run
@@ -129,7 +172,10 @@ To switch to OpenRouter, change only `LLM_BASE_URL`, `LLM_MODEL` and the key. No
 | `app/main.py` | FastAPI endpoints and dependency injection (overridden in tests) |
 | `tests/` | pytest, with the LLM replaced by `FakeLLM` / `httpx.MockTransport` |
 | `eval_sentences.py` | Runs the sample sentences against the real model |
-| `frontend/src/` | `App.jsx` (UI: input, one-tap quick actions, month switcher, table, summary), `api.js` (fetch wrapper with error messages), `styles.css` (on phones each table row becomes a two-line card) |
+| `frontend/src/App.jsx` | App state and wiring: sends commands, refreshes the table and summary after every action, theme |
+| `frontend/src/components/` | `Composer` (input, quick actions, examples, voice input), `Reply` (agent's answer), `Summary` (month total, change vs last month, category bars/filter), `ExpenseTable` (expenses grouped by day, edit/delete) |
+| `frontend/src/api.js`, `format.js` | fetch wrapper with readable error messages; money/date formatting and category icons |
+| `frontend/src/styles.css` | design tokens for light/dark theme; on phones each table row becomes a two-line card |
 
 ### Technology choices
 - **FastAPI:** automatic request validation with Pydantic, Swagger docs out of the box, and dependency injection that makes it easy to swap in a fake LLM and a temp DB in tests.
@@ -212,6 +258,7 @@ All prompts are in `app/prompts.py`.
 | **Delete only when asked explicitly** | The prompt allows `delete_expense` only for an explicit "delete / remove / usuń / удали". Before this rule the model read "Expense 4 was yesterday" as a delete, which would have destroyed data; it is now an update (sentence 18 below). The Delete button asks for confirmation. |
 | **Currency check** | The model reports the currency the user named (`currency`: `PLN`, `EUR`, …, or `null`). The app stores PLN only, so "I spent 10 euro on coffee" is refused with a clear message instead of being silently saved as 10 PLN — that would corrupt every total. Amounts are never converted. |
 | **Month switcher** | The summary and the table show one month at a time with ‹ › buttons, so the table never has to cap the number of rows. |
+| **Change vs last month** | The summary shows e.g. "▲ 10% vs October". Both totals come from `GET /expenses/summary` (SQL); the UI only divides them. |
 
 ---
 
