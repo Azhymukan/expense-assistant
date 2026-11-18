@@ -20,7 +20,8 @@ No GPU and no local models: the only AI call is an HTTPS request to a cloud API.
 - **Add, list, sum up, change and delete** expenses by typing (English, Polish or Russian), or by voice 🎤 where the browser supports it.
 - **One-tap quick actions** (today, this week, last 5, last month) and a *What can I type?* panel with example commands.
 - **Month summary**: total, change vs the previous month, a bar per category — tap a category to filter the table.
-- **Expenses grouped by day** with day totals; ✏️ prefills a "Change expense N to …" command, 🗑️ deletes after a confirmation.
+- **Expenses grouped by day** with day totals; ✏️ prefills a "Change expense N to …" command.
+- **Trash** 🗑️: deleting moves an expense to the trash (with *Undo*); from there it can be restored or deleted for good.
 - **Phone-friendly** layout (rows become cards) and **light / dark theme**.
 - The AI only *understands* the sentence. Everything is validated in code, and **all totals come from SQL**.
 
@@ -193,7 +194,11 @@ To switch to OpenRouter, change only `LLM_BASE_URL`, `LLM_MODEL` and the key. No
 | `POST` | `/query` | Body `{"text": "..."}`. Natural-language command → agent action |
 | `GET` | `/expenses` | Params (all optional): `category`, `date_from`, `date_to` (YYYY-MM-DD, inclusive), `limit`. Newest first |
 | `GET` | `/expenses/summary` | Total + totals per category. Optional `category`, `date_from`, `date_to` |
-| `DELETE` | `/expenses/{id}` | Delete one expense, `404` if it doesn't exist |
+| `DELETE` | `/expenses/{id}` | Move one expense to the trash, `404` if it doesn't exist |
+| `GET` | `/expenses/trash` | Expenses in the trash, most recently deleted first |
+| `POST` | `/expenses/{id}/restore` | Bring an expense back from the trash, `404` if it isn't there |
+| `DELETE` | `/expenses/{id}/permanent` | Delete for good — only works for an expense already in the trash |
+| `DELETE` | `/expenses/trash` | Empty the trash (returns how many were deleted) |
 | `GET` | `/health` | Health check (also used by CI) |
 
 `POST /query` response:
@@ -255,7 +260,9 @@ All prompts are in `app/prompts.py`.
 | Feature | How it works |
 |---|---|
 | **Edit by text** (`update_expense`) | "Change expense 7 to 45 PLN", "Expense 3 was transport", "Expense 4 was yesterday". The model returns the `id` and **only** the fields to change (others `null`); the repository updates just those columns. No id → asks for it; nothing to change → asks what to change. |
-| **Delete only when asked explicitly** | The prompt allows `delete_expense` only for an explicit "delete / remove / usuń / удали". Before this rule the model read "Expense 4 was yesterday" as a delete, which would have destroyed data; it is now an update (sentence 18 below). The Delete button asks for confirmation. |
+| **Delete only when asked explicitly** | The prompt allows `delete_expense` only for an explicit "delete / remove / usuń / удали". Before this rule the model read "Expense 4 was yesterday" as a delete, which would have destroyed data; it is now an update (sentence 18 below). |
+| **Trash (soft delete)** | Deleting sets `deleted_at` instead of removing the row. Trashed expenses are excluded from every list and total (one shared SQL filter), can be restored, and are removed for good only from the trash — `purge` refuses an active expense, so no single call can destroy data. Older databases get the column automatically on start. |
+| **Voice input** | Browser speech-to-text (Web Speech API, Chrome/Edge/Safari) fills the input; the text still goes through the same agent. Browsers allow the microphone only on HTTPS or `localhost`, so on `http://<laptop-ip>` the app explains this instead of failing silently. |
 | **Currency check** | The model reports the currency the user named (`currency`: `PLN`, `EUR`, …, or `null`). The app stores PLN only, so "I spent 10 euro on coffee" is refused with a clear message instead of being silently saved as 10 PLN — that would corrupt every total. Amounts are never converted. |
 | **Month switcher** | The summary and the table show one month at a time with ‹ › buttons, so the table never has to cap the number of rows. |
 | **Change vs last month** | The summary shows e.g. "▲ 10% vs October". Both totals come from `GET /expenses/summary` (SQL); the UI only divides them. |
@@ -341,12 +348,13 @@ Results of `python eval_sentences.py` against the real model (`openai/gpt-oss-20
 
 ## 10. Tests and CI
 
-`backend/tests/` has 103 tests, and none of them needs an API key or the internet:
+`backend/tests/` has 114 tests, and none of them needs an API key or the internet:
 - `test_agent.py`: agent with `FakeLLM`. Covers every intent, the repair loop (fixed on the 2nd try, and given up after 2 repairs), missing data saving nothing, a non-existent id, LLM errors and logging.
 - `test_validation.py`: negative or zero amount, too many decimals, unknown category, invalid or future dates, invalid JSON (prose, single quotes, cut-off, empty), unknown intent, and bad id or limit.
 - `test_summary.py`: SQL totals are exact (`0.10 + 0.20 = 0.30`, 1000 × 0.01), grouped by category, with inclusive date ranges.
 - `test_api.py`: HTTP endpoints, including 404, 422, 429 and 503.
 - `test_llm_client.py`: provider errors with `httpx.MockTransport` (429, 5xx, timeout, 401, `json_validate_failed`).
+- `test_trash.py`: soft delete hides from lists and totals, restore, permanent delete only from the trash, empty trash, migrating an old database, trash endpoints.
 - `test_update_and_currency.py`: editing only the given fields, missing id / nothing to change, non-existent id, future dates, refusing non-PLN amounts.
 - `test_prompts.py`: pre-computed dates (Monday week start, year boundary, leap year).
 
