@@ -16,32 +16,110 @@ const EXAMPLES = [
   { group: "Change", items: ["Change expense 7 to 45 PLN", "Expense 3 was transport", "Delete expense 7"] },
 ];
 
-// Browser speech-to-text (Chrome, Edge, Safari). Needs HTTPS or localhost.
-const SpeechRecognition =
-  typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
-const canListen = Boolean(SpeechRecognition) && window.isSecureContext;
+// Browser speech-to-text (Web Speech API): Chrome, Edge, Safari; not Firefox.
+// The browser only allows the microphone on HTTPS or http://localhost.
+const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
-export default function Composer({ text, setText, sending, onSubmit, onCommand, inputRef }) {
+const VOICE_LANGUAGES = [
+  { code: "", label: "Auto (browser language)" },
+  { code: "en-US", label: "English" },
+  { code: "pl-PL", label: "Polski" },
+  { code: "ru-RU", label: "Русский" },
+];
+
+// Why voice input failed, in words the user can act on. Keys are Web Speech API error codes.
+const VOICE_ERRORS = {
+  "not-allowed":
+    "Microphone access is blocked. Click the 🔒 icon next to the address, allow the microphone " +
+    "and try again. On Windows also check Settings → Privacy & security → Microphone.",
+  "service-not-allowed": "This browser doesn't allow speech recognition here. Try Chrome or Edge.",
+  "audio-capture": "No microphone was found. Check that it's connected and not used by another app.",
+  network:
+    "The browser's speech service couldn't be reached. It needs internet, and some browsers " +
+    "(e.g. Brave) don't provide it. Try Chrome or Edge.",
+  "no-speech": "I didn't hear anything. Tap 🎤 and start speaking right away.",
+  "language-not-supported": "This voice language isn't supported. Pick another one under 💡.",
+};
+
+function voiceUnavailableReason() {
+  if (!SpeechRecognition) {
+    return "This browser doesn't support voice input. Use Chrome, Edge or Safari.";
+  }
+  if (!window.isSecureContext) {
+    return (
+      "Voice input needs a secure address. The browser blocks the microphone on " +
+      `${window.location.origin}. It works at http://localhost:5173 on the computer ` +
+      "running the app, or once the app is online with HTTPS."
+    );
+  }
+  return null;
+}
+
+function loadVoiceLang() {
+  try {
+    return localStorage.getItem("voiceLang") ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export default function Composer({
+  text,
+  setText,
+  sending,
+  onSubmit,
+  onCommand,
+  inputRef,
+  onVoiceError,
+}) {
   const [showHelp, setShowHelp] = useState(false);
   const [listening, setListening] = useState(false);
+  const [voiceLang, setVoiceLang] = useState(loadVoiceLang);
   const recognition = useRef(null);
 
   useEffect(() => () => recognition.current?.abort(), []);
+
+  function changeVoiceLang(code) {
+    setVoiceLang(code);
+    try {
+      localStorage.setItem("voiceLang", code);
+    } catch {
+      /* ignore */
+    }
+  }
 
   function toggleListening() {
     if (listening) {
       recognition.current?.stop();
       return;
     }
+    // Explain instead of silently doing nothing (http on a phone, Firefox, ...).
+    const reason = voiceUnavailableReason();
+    if (reason) {
+      onVoiceError(reason);
+      return;
+    }
     const rec = new SpeechRecognition();
-    rec.lang = navigator.language || "en-US";
+    rec.lang = voiceLang || navigator.language || "en-US";
     rec.interimResults = false;
-    rec.onresult = (ev) => setText(ev.results[0][0].transcript);
+    rec.onresult = (ev) => {
+      setText(ev.results[0][0].transcript);
+      inputRef.current?.focus();
+    };
     rec.onend = () => setListening(false);
-    rec.onerror = () => setListening(false);
+    rec.onerror = (ev) => {
+      setListening(false);
+      if (ev.error !== "aborted") {
+        onVoiceError(VOICE_ERRORS[ev.error] ?? `Voice input failed (${ev.error}).`);
+      }
+    };
     recognition.current = rec;
-    setListening(true);
-    rec.start();
+    try {
+      rec.start();
+      setListening(true);
+    } catch (err) {
+      onVoiceError(`Voice input couldn't start: ${err.message}`);
+    }
   }
 
   function pickExample(example) {
@@ -64,18 +142,16 @@ export default function Composer({ text, setText, sending, onSubmit, onCommand, 
           enterKeyHint="send"
           aria-label="Command"
         />
-        {canListen && (
-          <button
-            type="button"
-            className={`icon-btn mic${listening ? " live" : ""}`}
-            onClick={toggleListening}
-            disabled={sending}
-            aria-label={listening ? "Stop listening" : "Speak a command"}
-            title="Speak a command"
-          >
-            🎤
-          </button>
-        )}
+        <button
+          type="button"
+          className={`icon-btn mic${listening ? " live" : ""}`}
+          onClick={toggleListening}
+          disabled={sending}
+          aria-label={listening ? "Stop listening" : "Speak a command"}
+          title={listening ? "Listening… tap to stop" : "Speak a command"}
+        >
+          🎤
+        </button>
         <button type="submit" className="send" disabled={sending || !text.trim()}>
           {sending ? (
             <span className="dots" aria-label="Thinking">
@@ -124,6 +200,16 @@ export default function Composer({ text, setText, sending, onSubmit, onCommand, 
               ))}
             </div>
           ))}
+          <label className="voice-lang small">
+            🎤 Voice language{" "}
+            <select value={voiceLang} onChange={(e) => changeVoiceLang(e.target.value)}>
+              {VOICE_LANGUAGES.map((l) => (
+                <option key={l.code} value={l.code}>
+                  {l.label}
+                </option>
+              ))}
+            </select>
+          </label>
           <p className="muted small">
             English, Polish or Russian. Amounts are in PLN. Each command is handled on its own,
             so always include the full information.

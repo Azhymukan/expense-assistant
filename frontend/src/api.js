@@ -36,4 +36,9 @@ export const fetchExpenses = (dateFrom, dateTo) =>
 export const fetchSummary = (dateFrom, dateTo) =>
   request(`/expenses/summary?date_from=${dateFrom}&date_to=${dateTo}`);
 
+// Delete = move to the trash; it can be restored or deleted for good from there.
 export const deleteExpense = (id) => request(`/expenses/${id}`, { method: "DELETE" });
+export const fetchTrash = () => request("/expenses/trash");
+export const restoreExpense = (id) => request(`/expenses/${id}/restore`, { method: "POST" });
+export const purgeExpense = (id) => request(`/expenses/${id}/permanent`, { method: "DELETE" });
+export const emptyTrash = () => request("/expenses/trash", { method: "DELETE" });

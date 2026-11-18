@@ -1,9 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { deleteExpense, fetchExpenses, fetchSummary, sendQuery } from "./api.js";
+import {
+  deleteExpense,
+  emptyTrash,
+  fetchExpenses,
+  fetchSummary,
+  fetchTrash,
+  purgeExpense,
+  restoreExpense,
+  sendQuery,
+} from "./api.js";
 import Composer from "./components/Composer.jsx";
 import ExpenseTable from "./components/ExpenseTable.jsx";
 import Reply from "./components/Reply.jsx";
 import Summary from "./components/Summary.jsx";
+import Trash from "./components/Trash.jsx";
 import { monthRange, pln } from "./format.js";
 
 // App = state + wiring. Each piece of UI lives in src/components/.
@@ -11,16 +21,20 @@ import { monthRange, pln } from "./format.js";
 //   Reply         -> the agent's answer to the last command
 //   Summary       -> month total + per-category bars (from GET /expenses/summary)
 //   ExpenseTable  -> the month's expenses (from GET /expenses), edit / delete
+//   Trash         -> deleted expenses: restore or delete for good
 export default function App() {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
-  const [reply, setReply] = useState(null); // { kind: "ok" | "warn" | "error", text, items? }
+  // { kind: "ok" | "warn" | "error", text, items?, action?: { label, run } }
+  const [reply, setReply] = useState(null);
   const [expenses, setExpenses] = useState([]);
   const [summary, setSummary] = useState(null);
   const [prevSummary, setPrevSummary] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [monthOffset, setMonthOffset] = useState(0); // 0 = this month, -1 = last month...
   const [filter, setFilter] = useState(null); // category shown in the table, null = all
+  const [trash, setTrash] = useState([]);
+  const [trashOpen, setTrashOpen] = useState(false);
   const [theme, toggleTheme] = useTheme();
   const inputRef = useRef(null);
 
@@ -31,12 +45,14 @@ export default function App() {
   // and after EVERY action, so the screen always matches the database.
   const refresh = useCallback(async () => {
     try {
-      const [list, sum, prev] = await Promise.all([
+      const [list, sum, prev, deleted] = await Promise.all([
         fetchExpenses(month.from, month.to),
         fetchSummary(month.from, month.to),
         fetchSummary(prevMonth.from, prevMonth.to),
+        fetchTrash(),
       ]);
       setExpenses(list);
+      setTrash(deleted);
       setSummary(sum);
       setPrevSummary(prev);
       setLoadError(null);
@@ -74,7 +90,9 @@ export default function App() {
       const kind = res.status === "ok" ? "ok" : res.status === "error" ? "error" : "warn";
       // For "list" commands, show the returned rows inside the reply.
       const items = res.intent === "list_expenses" ? res.data?.expenses : null;
-      setReply({ kind, text: res.message, items });
+      const deleted =
+        res.intent === "delete_expense" && res.status === "ok" ? res.data?.expense : null;
+      setReply({ kind, text: res.message, items, action: deleted ? undoDelete(deleted) : null });
       return res.status === "ok";
     } catch (err) {
       setReply({ kind: "error", text: err.message });
@@ -98,18 +116,51 @@ export default function App() {
     inputRef.current?.focus();
   }
 
-  async function handleDelete(expense) {
-    // Deleting can't be undone and a phone tap can easily miss — ask first.
-    const what = `#${expense.id}: ${pln(expense.amount)} — ${expense.description} (${expense.date})`;
-    if (!window.confirm(`Delete expense ${what}?`)) return;
+  const describe = (e) => `#${e.id}: ${pln(e.amount)} — ${e.description} (${e.date})`;
+
+  // Run an API call, show its result in the reply box, then refresh the screen.
+  async function act(call, success) {
     try {
-      await deleteExpense(expense.id);
-      setReply({ kind: "ok", text: `Deleted expense ${what}.` });
+      const result = await call();
+      setReply(success(result));
     } catch (err) {
       setReply({ kind: "error", text: err.message });
     } finally {
       refresh();
     }
+  }
+
+  const undoDelete = (expense) => ({ label: "Undo", run: () => handleRestore(expense) });
+
+  // No confirmation needed: the expense goes to the trash and "Undo" brings it back.
+  const handleDelete = (expense) =>
+    act(
+      () => deleteExpense(expense.id),
+      () => ({
+        kind: "ok",
+        text: `Moved to the trash: ${describe(expense)}.`,
+        action: undoDelete(expense),
+      }),
+    );
+
+  const handleRestore = (expense) =>
+    act(
+      () => restoreExpense(expense.id),
+      () => ({ kind: "ok", text: `Restored ${describe(expense)}.` }),
+    );
+
+  function handlePurge(expense) {
+    // This one really deletes data, so ask first.
+    if (!window.confirm(`Delete expense ${describe(expense)} forever? This can't be undone.`)) return;
+    act(
+      () => purgeExpense(expense.id),
+      () => ({ kind: "ok", text: `Deleted forever: ${describe(expense)}.` }),
+    );
+  }
+
+  function handleEmptyTrash() {
+    if (!window.confirm(`Delete all ${trash.length} expenses in the trash forever?`)) return;
+    act(emptyTrash, (r) => ({ kind: "ok", text: `Trash emptied (${r.deleted} deleted forever).` }));
   }
 
   return (
@@ -142,6 +193,7 @@ export default function App() {
         onSubmit={handleSubmit}
         onCommand={run}
         inputRef={inputRef}
+        onVoiceError={(message) => setReply({ kind: "warn", text: message })}
       />
 
       <Reply reply={reply} onClose={() => setReply(null)} />
@@ -166,7 +218,19 @@ export default function App() {
         onEdit={handleEdit}
         onDelete={handleDelete}
         isCurrentMonth={monthOffset === 0}
+        trashCount={trash.length}
+        openTrash={() => setTrashOpen(true)}
       />
+
+      {trashOpen && (
+        <Trash
+          items={trash}
+          onRestore={handleRestore}
+          onPurge={handlePurge}
+          onEmpty={handleEmptyTrash}
+          onClose={() => setTrashOpen(false)}
+        />
+      )}
 
       <footer className="muted small">
         Totals are computed by the database, not by the AI.

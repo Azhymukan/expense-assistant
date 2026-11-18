@@ -275,3 +275,44 @@ footer { text-align: center; margin-top: 18px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- Trash, undo, voice language ---------- */
+.head-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.count {
+  min-width: 20px; padding: 0 6px; border-radius: 999px; font-size: 12px; font-weight: 700;
+  background: var(--error); color: #fff; text-align: center;
+}
+.chip.danger { color: var(--error); }
+.chip.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--error) 14%, transparent); }
+.reply-action { margin-top: 10px; font-weight: 600; color: var(--accent); }
+.nowrap { white-space: nowrap; }
+
+.overlay {
+  position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 16px;
+  background: rgb(10 12 20 / 0.45); animation: appear 0.15s ease-out;
+}
+.sheet { width: min(640px, 100%); max-height: 85vh; overflow-y: auto; margin: 0; }
+.sheet > p { margin: 0 0 12px; }
+.trash-list { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 4px; }
+.trash-list li {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+  padding: 10px 4px; border-bottom: 1px solid var(--border);
+}
+.trash-list .cat-icon { margin: 0; }
+.trash-actions { display: flex; gap: 6px; margin-left: auto; }
+.empty-btn { margin-left: auto; display: flex; }
+
+.voice-lang { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.voice-lang select {
+  font: inherit; color: var(--text); background: var(--card-2);
+  border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px;
+}
+
+@media (max-width: 600px) {
+  .overlay { place-items: end center; padding: 0; }
+  .sheet {
+    border-radius: 18px 18px 0 0; max-height: 80vh;
+    padding-bottom: calc(18px + env(safe-area-inset-bottom));
+  }
+  .trash-actions { width: 100%; justify-content: flex-end; }
+}

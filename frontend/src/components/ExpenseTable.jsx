@@ -3,7 +3,17 @@ import { categoryOf, dayLabel, groupByDay, pln, plnFromGrosze, shortDate } from 
 // Expenses of the shown month, grouped by day (newest first).
 // Desktop: a real table (ID, date, category, description, amount, actions).
 // Phone: the same rows are restyled as two-line cards in styles.css.
-export default function ExpenseTable({ expenses, month, filter, clearFilter, onEdit, onDelete, isCurrentMonth }) {
+export default function ExpenseTable({
+  expenses,
+  month,
+  filter,
+  clearFilter,
+  onEdit,
+  onDelete,
+  isCurrentMonth,
+  trashCount,
+  openTrash,
+}) {
   const shown = filter ? expenses.filter((e) => e.category === filter) : expenses;
   const groups = groupByDay(shown);
 
@@ -11,11 +21,16 @@ export default function ExpenseTable({ expenses, month, filter, clearFilter, onE
     <section className="card">
       <div className="section-head">
         <h2>Expenses</h2>
-        {filter && (
-          <button type="button" className="chip active" onClick={clearFilter}>
-            {categoryOf(filter).icon} {categoryOf(filter).label} <span aria-hidden="true">×</span>
+        <div className="head-actions">
+          {filter && (
+            <button type="button" className="chip active" onClick={clearFilter}>
+              {categoryOf(filter).icon} {categoryOf(filter).label} <span aria-hidden="true">×</span>
+            </button>
+          )}
+          <button type="button" className="chip" onClick={openTrash} title="Deleted expenses">
+            🗑️ Trash{trashCount > 0 && <span className="count">{trashCount}</span>}
           </button>
-        )}
+        </div>
       </div>
 
       {shown.length === 0 ? (
@@ -84,8 +99,8 @@ export default function ExpenseTable({ expenses, month, filter, clearFilter, onE
                         type="button"
                         className="icon-btn danger"
                         onClick={() => onDelete(e)}
-                        aria-label={`Delete expense ${e.id}`}
-                        title="Delete"
+                        aria-label={`Move expense ${e.id} to the trash`}
+                        title="Move to trash"
                       >
                         🗑️
                       </button>

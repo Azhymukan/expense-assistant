@@ -25,6 +25,11 @@ export default function Reply({ reply, onClose }) {
             ))}
           </ul>
         )}
+        {reply.action && (
+          <button type="button" className="chip reply-action" onClick={reply.action.run}>
+            ↩ {reply.action.label}
+          </button>
+        )}
       </div>
       <button type="button" className="icon-btn close" onClick={onClose} aria-label="Dismiss">
         ×
