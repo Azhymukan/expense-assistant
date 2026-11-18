@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     llm_reasoning_effort: str = "low"
     llm_timeout_seconds: float = 20.0
 
-    # Agent: how many times we ask the model to fix an invalid answer (spec: 1-2)
+    # How many times the model may fix an invalid answer (kept at 1-2 to avoid loops)
     max_repair_attempts: int = Field(default=2, ge=0, le=2)
     app_timezone: str = "Europe/Warsaw"
 

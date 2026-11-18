@@ -3,6 +3,7 @@ import {
   deleteExpense,
   emptyTrash,
   fetchExpenses,
+  fetchHealth,
   fetchSummary,
   fetchTrash,
   purgeExpense,
@@ -35,6 +36,7 @@ export default function App() {
   const [filter, setFilter] = useState(null); // category shown in the table, null = all
   const [trash, setTrash] = useState([]);
   const [trashOpen, setTrashOpen] = useState(false);
+  const [llmConfigured, setLlmConfigured] = useState(true);
   const [theme, toggleTheme] = useTheme();
   const inputRef = useRef(null);
 
@@ -64,6 +66,13 @@ export default function App() {
   useEffect(() => {
     refresh();
   }, [refresh]);
+
+  // Someone who just cloned the project has no API key yet: tell them how to add one.
+  useEffect(() => {
+    fetchHealth()
+      .then((h) => setLlmConfigured(h.llm_configured !== false))
+      .catch(() => {});
+  }, []);
 
   // A category filter belongs to one month; switching months clears it.
   useEffect(() => setFilter(null), [monthOffset]);
@@ -153,7 +162,8 @@ export default function App() {
 
   function handlePurge(expense) {
     // This one really deletes data, so ask first.
-    if (!window.confirm(`Delete expense ${describe(expense)} forever? This can't be undone.`)) return;
+    const question = `Delete expense ${describe(expense)} forever? This can't be undone.`;
+    if (!window.confirm(question)) return;
     act(
       () => purgeExpense(expense.id),
       () => ({ kind: "ok", text: `Deleted forever: ${describe(expense)}.` }),
@@ -188,6 +198,22 @@ export default function App() {
         </button>
       </header>
 
+      {!llmConfigured && (
+        <div className="reply reply-warn setup" role="status">
+          <span className="reply-icon" aria-hidden="true">
+            🔑
+          </span>
+          <div className="reply-body">
+            <strong>The AI isn't set up yet.</strong> Get a free key at{" "}
+            <a href="https://console.groq.com/keys" target="_blank" rel="noreferrer">
+              console.groq.com/keys
+            </a>
+            , put it into <code>backend/.env</code> as <code>LLM_API_KEY=…</code> and restart the
+            backend. The table, summary and trash already work without it.
+          </div>
+        </div>
+      )}
+
       <Composer
         text={text}
         setText={setText}
@@ -199,7 +225,9 @@ export default function App() {
       />
 
       <Reply reply={reply} onClose={() => setReply(null)} />
-      {loadError && <Reply reply={{ kind: "error", text: loadError }} onClose={() => setLoadError(null)} />}
+      {loadError && (
+        <Reply reply={{ kind: "error", text: loadError }} onClose={() => setLoadError(null)} />
+      )}
 
       <Summary
         month={month}

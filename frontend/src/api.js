@@ -10,7 +10,10 @@ async function request(path, options = {}) {
       ...options,
     });
   } catch {
-    throw new Error("Cannot reach the backend. Is it running on " + API_URL + "?");
+    throw new Error(
+      `Cannot reach the backend at ${API_URL}. Start it in the backend folder with ` +
+        "`uvicorn app.main:app --reload` and reload this page.",
+    );
   }
   const body = await res.json().catch(() => null);
   if (!res.ok) {
@@ -25,6 +28,8 @@ async function request(path, options = {}) {
   }
   return body;
 }
+
+export const fetchHealth = () => request("/health");
 
 export const sendQuery = (text) =>
   request("/query", { method: "POST", body: JSON.stringify({ text }) });

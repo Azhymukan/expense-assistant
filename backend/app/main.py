@@ -67,7 +67,9 @@ def get_agent(
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "model": get_settings().llm_model}
+    s = get_settings()
+    # The UI uses `llm_configured` to tell a new user to add their API key.
+    return {"status": "ok", "model": s.llm_model, "llm_configured": bool(s.llm_api_key)}
 
 
 @app.post("/query", response_model=AgentResponse)

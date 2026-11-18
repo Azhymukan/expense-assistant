@@ -11,9 +11,27 @@ const QUICK_ACTIONS = [
 
 // Shown under "What can I type?" — tapping one puts it into the input to edit/send.
 const EXAMPLES = [
-  { group: "Add", items: ["I spent 42.50 PLN on dinner yesterday", "Paid 89.99 for internet", "Wydałem 15 zł na kawę", "Потратил 200 злотых на такси"] },
-  { group: "Ask", items: ["How much did I spend on food this month?", "How much did I spend on transport in October?", "Show expenses from this week"] },
-  { group: "Change", items: ["Change expense 7 to 45 PLN", "Expense 3 was transport", "Delete expense 7"] },
+  {
+    group: "Add",
+    items: [
+      "I spent 42.50 PLN on dinner yesterday",
+      "Paid 89.99 for internet",
+      "Wydałem 15 zł na kawę",
+      "Потратил 200 злотых на такси",
+    ],
+  },
+  {
+    group: "Ask",
+    items: [
+      "How much did I spend on food this month?",
+      "How much did I spend on transport in October?",
+      "Show expenses from this week",
+    ],
+  },
+  {
+    group: "Change",
+    items: ["Change expense 7 to 45 PLN", "Expense 3 was transport", "Delete expense 7"],
+  },
 ];
 
 // Browser speech-to-text (Web Speech API): Chrome, Edge, Safari; not Firefox.
@@ -33,7 +51,8 @@ const VOICE_ERRORS = {
     "Microphone access is blocked. Click the 🔒 icon next to the address, allow the microphone " +
     "and try again. On Windows also check Settings → Privacy & security → Microphone.",
   "service-not-allowed": "This browser doesn't allow speech recognition here. Try Chrome or Edge.",
-  "audio-capture": "No microphone was found. Check that it's connected and not used by another app.",
+  "audio-capture":
+    "No microphone was found. Check that it's connected and not used by another app.",
   network:
     "The browser's speech service couldn't be reached. It needs internet, and some browsers " +
     "(e.g. Brave) don't provide it. Try Chrome or Edge.",

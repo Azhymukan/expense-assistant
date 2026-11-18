@@ -2,7 +2,16 @@ import { categoryOf, pln } from "../format.js";
 
 // Month total (from SQL), change vs the previous month and a bar per category.
 // Tapping a category filters the expense table below.
-export default function Summary({ month, prevMonth, summary, prevSummary, offset, setOffset, filter, setFilter }) {
+export default function Summary({
+  month,
+  prevMonth,
+  summary,
+  prevSummary,
+  offset,
+  setOffset,
+  filter,
+  setFilter,
+}) {
   const total = summary ? Number(summary.total) : 0;
   const prevTotal = prevSummary ? Number(prevSummary.total) : 0;
   // Percentage change is presentation only; both totals were computed by the backend.
@@ -11,7 +20,12 @@ export default function Summary({ month, prevMonth, summary, prevSummary, offset
   return (
     <section className="card summary">
       <div className="month-nav">
-        <button type="button" className="icon-btn" aria-label="Previous month" onClick={() => setOffset((o) => o - 1)}>
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="Previous month"
+          onClick={() => setOffset((o) => o - 1)}
+        >
           ‹
         </button>
         <h2>{month.label}</h2>
@@ -40,7 +54,8 @@ export default function Summary({ month, prevMonth, summary, prevSummary, offset
             </span>
             {change !== null && (
               <span className={`delta ${change > 0 ? "up" : "down"}`}>
-                {change > 0 ? "▲" : change < 0 ? "▼" : "="} {Math.abs(change)}% vs {prevMonth.short}
+                {change > 0 ? "▲" : change < 0 ? "▼" : "="} {Math.abs(change)}% vs{" "}
+                {prevMonth.short}
               </span>
             )}
           </div>

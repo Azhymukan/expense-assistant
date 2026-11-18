@@ -83,4 +83,6 @@ def test_query_empty_text_is_rejected(api):
 
 
 def test_health(api):
-    assert api.get("/health").json()["status"] == "ok"
+    body = api.get("/health").json()
+    assert body["status"] == "ok"
+    assert isinstance(body["llm_configured"], bool)

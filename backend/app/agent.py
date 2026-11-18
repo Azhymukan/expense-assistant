@@ -252,8 +252,8 @@ class ExpenseAgent:
     # ---------- actions ----------
 
     def _add(self, d: LLMDecision, today: dt.date) -> AgentResponse:
-        category = d.category or Category.other  # spec: no match -> "other"
-        date = d.date or today  # spec: no date -> today
+        category = d.category or Category.other  # no matching category -> "other"
+        date = d.date or today  # no date given -> today
         description = d.description or category.value
         expense = self.repo.add(d.amount, category, date, description)
         return AgentResponse(

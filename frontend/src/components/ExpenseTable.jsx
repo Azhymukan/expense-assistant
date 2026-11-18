@@ -24,7 +24,8 @@ export default function ExpenseTable({
         <div className="head-actions">
           {filter && (
             <button type="button" className="chip active" onClick={clearFilter}>
-              {categoryOf(filter).icon} {categoryOf(filter).label} <span aria-hidden="true">×</span>
+              {categoryOf(filter).icon} {categoryOf(filter).label}
+              <span aria-hidden="true">×</span>
             </button>
           )}
           <button type="button" className="chip" onClick={openTrash} title="Deleted expenses">

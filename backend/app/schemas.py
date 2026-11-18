@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 
 class Category(StrEnum):
-    """Closed list of categories (from the task spec)."""
+    """Closed list of categories. The model must pick one of these."""
 
     food = "food"
     transport = "transport"

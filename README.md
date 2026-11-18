@@ -78,6 +78,10 @@ uvicorn app.main:app --reload
 ```
 The API runs at http://localhost:8000, with interactive docs (Swagger) at http://localhost:8000/docs.
 
+**The database needs no setup:** `backend/expenses.db` (SQLite) is created empty on the first start.
+**The AI needs your own free key:** without `LLM_API_KEY` the app still opens — the table, summary
+and trash work — and shows a hint on how to add the key; only typed commands need it.
+
 ### Frontend (in a second terminal)
 ```bash
 cd frontend
