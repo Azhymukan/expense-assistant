@@ -226,6 +226,7 @@ class Expense(BaseModel):
     description: str
     date: dt.date
     created_at: str
+    deleted_at: str | None = None  # set while the expense is in the trash
 
 
 class CategoryTotal(BaseModel):

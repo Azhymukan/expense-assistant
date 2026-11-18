@@ -113,12 +113,46 @@ def expenses_summary(
     return repo.summary(category, date_from, date_to)
 
 
+# ---------- trash ----------
+# Declared before /expenses/{expense_id} so "trash" is never read as an id.
+
+
+@app.get("/expenses/trash", response_model=list[Expense])
+def list_trash(repo: ExpenseRepository = Depends(get_repository)) -> list[Expense]:
+    """Deleted expenses that can still be restored, most recently deleted first."""
+    return repo.list_trash()
+
+
+@app.delete("/expenses/trash")
+def empty_trash(repo: ExpenseRepository = Depends(get_repository)) -> dict:
+    """Delete everything in the trash for good."""
+    return {"deleted": repo.empty_trash()}
+
+
 @app.delete("/expenses/{expense_id}", response_model=Expense)
 def delete_expense(expense_id: int, repo: ExpenseRepository = Depends(get_repository)) -> Expense:
+    """Move an expense to the trash (it can be restored)."""
     deleted = repo.delete(expense_id)
     if deleted is None:
         raise HTTPException(404, f"Expense #{expense_id} does not exist.")
     return deleted
+
+
+@app.post("/expenses/{expense_id}/restore", response_model=Expense)
+def restore_expense(expense_id: int, repo: ExpenseRepository = Depends(get_repository)) -> Expense:
+    restored = repo.restore(expense_id)
+    if restored is None:
+        raise HTTPException(404, f"Expense #{expense_id} is not in the trash.")
+    return restored
+
+
+@app.delete("/expenses/{expense_id}/permanent", response_model=Expense)
+def purge_expense(expense_id: int, repo: ExpenseRepository = Depends(get_repository)) -> Expense:
+    """Delete for good. Works only for expenses already in the trash."""
+    purged = repo.purge(expense_id)
+    if purged is None:
+        raise HTTPException(404, f"Expense #{expense_id} is not in the trash.")
+    return purged
 
 
 def _check_range(date_from: dt.date | None, date_to: dt.date | None) -> None:

@@ -7,6 +7,10 @@ Money is stored as INTEGER grosze (1 PLN = 100 grosze), not as float:
 Conversion to/from Decimal happens only at the edges (`to_grosze`, `from_grosze`).
 
 All totals/summaries are computed here with SQL — never by the LLM.
+
+Deleting is a "soft delete": the row gets a `deleted_at` timestamp and moves to the
+trash. Trashed rows are excluded from every list and total, and can be restored or
+removed for good. Only `purge` / `empty_trash` really delete data.
 """
 
 import datetime as dt
@@ -25,7 +29,8 @@ CREATE TABLE IF NOT EXISTS expenses (
                    ('food','transport','entertainment','bills','shopping','health','other')),
     description  TEXT    NOT NULL DEFAULT '',
     date         TEXT    NOT NULL,                       -- YYYY-MM-DD
-    created_at   TEXT    NOT NULL
+    created_at   TEXT    NOT NULL,
+    deleted_at   TEXT                                    -- NULL = active, else in trash
 );
 CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(date);
 """
@@ -64,6 +69,10 @@ class ExpenseRepository:
     def init_schema(self) -> None:
         with self._connect() as conn:
             conn.executescript(SCHEMA)
+            # Migration for databases created before the trash existed: add the column.
+            columns = {r["name"] for r in conn.execute("PRAGMA table_info(expenses)")}
+            if "deleted_at" not in columns:
+                conn.execute("ALTER TABLE expenses ADD COLUMN deleted_at TEXT")
 
     @staticmethod
     def _row_to_expense(row: sqlite3.Row) -> Expense:
@@ -75,6 +84,7 @@ class ExpenseRepository:
             description=row["description"],
             date=row["date"],
             created_at=row["created_at"],
+            deleted_at=row["deleted_at"],
         )
 
     def add(
@@ -90,19 +100,57 @@ class ExpenseRepository:
             row = conn.execute("SELECT * FROM expenses WHERE id = ?", (cur.lastrowid,)).fetchone()
         return self._row_to_expense(row)
 
-    def get(self, expense_id: int) -> Expense | None:
+    def get(self, expense_id: int, *, in_trash: bool = False) -> Expense | None:
+        """An active expense (default) or one in the trash; None if there is no such row."""
+        state = "IS NOT NULL" if in_trash else "IS NULL"
         with self._connect() as conn:
-            row = conn.execute("SELECT * FROM expenses WHERE id = ?", (expense_id,)).fetchone()
+            row = conn.execute(
+                f"SELECT * FROM expenses WHERE id = ? AND deleted_at {state}", (expense_id,)
+            ).fetchone()
         return self._row_to_expense(row) if row else None
 
     def delete(self, expense_id: int) -> Expense | None:
-        """Returns the deleted expense, or None if it did not exist."""
-        existing = self.get(expense_id)
+        """Move an active expense to the trash. Returns it, or None if it does not exist."""
+        if self.get(expense_id) is None:
+            return None
+        now = dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
+        with self._connect() as conn:
+            conn.execute("UPDATE expenses SET deleted_at = ? WHERE id = ?", (now, expense_id))
+        return self.get(expense_id, in_trash=True)
+
+    def restore(self, expense_id: int) -> Expense | None:
+        """Bring an expense back from the trash. None if it is not in the trash."""
+        if self.get(expense_id, in_trash=True) is None:
+            return None
+        with self._connect() as conn:
+            conn.execute("UPDATE expenses SET deleted_at = NULL WHERE id = ?", (expense_id,))
+        return self.get(expense_id)
+
+    def purge(self, expense_id: int) -> Expense | None:
+        """Delete for good — only from the trash, so one call can never destroy active data."""
+        existing = self.get(expense_id, in_trash=True)
         if existing is None:
             return None
         with self._connect() as conn:
-            conn.execute("DELETE FROM expenses WHERE id = ?", (expense_id,))
+            conn.execute(
+                "DELETE FROM expenses WHERE id = ? AND deleted_at IS NOT NULL", (expense_id,)
+            )
         return existing
+
+    def list_trash(self) -> list[Expense]:
+        """Expenses in the trash, most recently deleted first."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM expenses WHERE deleted_at IS NOT NULL "
+                "ORDER BY deleted_at DESC, id DESC"
+            ).fetchall()
+        return [self._row_to_expense(r) for r in rows]
+
+    def empty_trash(self) -> int:
+        """Delete everything in the trash for good. Returns how many rows were removed."""
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM expenses WHERE deleted_at IS NOT NULL")
+            return cur.rowcount
 
     def update(
         self,
@@ -138,7 +186,7 @@ class ExpenseRepository:
         category: Category | None, date_from: dt.date | None, date_to: dt.date | None
     ) -> tuple[str, list]:
         # Parameterized query -> no SQL injection even though values came from an LLM.
-        clauses, params = [], []
+        clauses, params = ["deleted_at IS NULL"], []  # the trash never counts
         if category is not None:
             clauses.append("category = ?")
             params.append(category.value)
@@ -148,7 +196,7 @@ class ExpenseRepository:
         if date_to is not None:
             clauses.append("date <= ?")
             params.append(date_to.isoformat())
-        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        where = f"WHERE {' AND '.join(clauses)}"
         return where, params
 
     def list_expenses(

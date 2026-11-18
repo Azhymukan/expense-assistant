@@ -311,9 +311,11 @@ class ExpenseAgent:
         return AgentResponse(
             status="ok",
             intent="delete_expense",
+            # Soft delete: the expense is in the trash and can still be restored.
             message=(
-                f"Deleted expense #{deleted.id}: {format_pln(deleted.amount)} — "
-                f"{deleted.category.value} ({deleted.description}, {deleted.date})."
+                f"Moved expense #{deleted.id} to the trash: {format_pln(deleted.amount)} — "
+                f"{deleted.category.value} ({deleted.description}, {deleted.date}). "
+                "You can restore it from the trash."
             ),
             data={"expense": deleted.model_dump(mode="json")},
         )
